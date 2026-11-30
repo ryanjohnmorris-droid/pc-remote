@@ -67,7 +67,17 @@ Files you send from your phone go to **Downloads ▸ PC Remote**. Put files in t
 ## Security
 
 - The link and QR code contain a random key, and the PC ignores requests without it. The key is saved in `%APPDATA%\PC Remote\config.json`, so it stays the same even if you move `server.py` or download a new version. To make a new key, delete that file (and any old `config.json` next to `server.py`).
-- Traffic is **not encrypted**, so use it on your home Wi-Fi only. **Do not** forward the port on your router to the internet. To use it away from home, install [Tailscale](https://tailscale.com) on the PC and the phone, and use the PC's Tailscale address in the link.
+- Traffic is **not encrypted**, so use it on your home Wi-Fi only. **Do not** forward the port on your router to the internet.
+
+## Away from home (mobile data)
+
+Use the free [Tailscale](https://tailscale.com/download) app. It's private and encrypted, and you don't need any router changes.
+
+1. Install Tailscale on the PC and sign in.
+2. Install Tailscale on your phone, sign in with the **same account**, and turn it on.
+3. Restart PC Remote. The PC window shows a second QR code labelled **AWAY FROM HOME** (the link is also in the phone app under More → Settings). Scan it and add it to your Home Screen as a second icon.
+
+That icon works on mobile data and any Wi-Fi while Tailscale is on on your phone. The live screen uses a lot of data, so you can turn it off in Settings.
 - Uploads can only go into the `Downloads\PC Remote` folder, and downloads can only come from it.
 
 ## Turning the PC on from your phone

@@ -41,6 +41,8 @@
   .view { display: none; flex: 1; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto;
     padding-bottom: 12px; -webkit-overflow-scrolling: touch; }
   .view.active { display: flex; }
+  /* on long pages, scroll instead of squashing boxes (zero specificity: anything that sets flex wins) */
+  :where(.view > *) { flex-shrink: 0; }
   nav { display: grid; grid-template-columns: repeat(6, 1fr); border-top: 1px solid #2a2e36; background: #15171c;
     padding: 4px 4px 2px; }
   nav button { background: none; border: 0; color: var(--muted); padding: 9px 0 10px; font-size: 12.5px; font-weight: 500;
@@ -379,6 +381,8 @@
     <h2>Screen</h2>
     <label class="setrow"><span>Open apps in phone size<small>Apps you open or switch to from the phone get a tall, phone-shaped window on the PC, so they're easy to read here. Websites switch to their mobile layout.</small></span>
       <input type="checkbox" class="switch" data-set="autoPhone"></label>
+    <h2>Away from home (mobile data)</h2>
+    <div class="card" id="awayBox" style="display:flex;flex-direction:column;gap:10px"></div>
     <h2>PC</h2>
     <label class="setrow"><span>Start when the PC turns on<small>PC Remote starts by itself, hidden (no black window), every time you sign in to Windows.</small></span>
       <input type="checkbox" class="switch" id="autoStart"></label>
@@ -1089,6 +1093,7 @@
       else i.value = settings[k];
     });
     $("#autoStart").checked = !!pcInfo.autostart;
+    renderAway();
     $("#aboutLine").textContent = `PC Remote ${pcInfo.version || ""}` + (pcInfo.name ? ` · connected to ${pcInfo.name}` : "");
   }
   $$("[data-set]").forEach(i => i.addEventListener(i.type === "checkbox" ? "change" : "input", () => {
@@ -1101,6 +1106,27 @@
     renderSettings();
     api("/api/info").then(i => { pcInfo = i; $("#autoStart").checked = !!i.autostart; renderSettings(); }).catch(() => {});
   };
+  // ---- away from home: the Tailscale link ----
+  function renderAway() {
+    const box = $("#awayBox"), url = pcInfo.away;
+    box.replaceChildren();
+    const usingIt = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(location.hostname);
+    if (usingIt) {
+      box.append(el("b", "", "✓ You're using the away-from-home link"),
+        el("p", "hint", "This works on mobile data and any Wi-Fi, as long as Tailscale is on on your phone. Tip: the live screen uses a lot of data; you can turn it off below."));
+    } else if (url) {
+      const link = el("a", "", url); link.href = url; link.style.cssText = "color:var(--btn-on);word-break:break-all;font-size:14px";
+      const copy = el("button", "k small", "Copy link");
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { toast("Press and hold the link to copy it"); }
+      });
+      box.append(el("p", "hint", "Tailscale is on. Open this link on your phone, then add it to your Home Screen as a second icon. It works on mobile data and any Wi-Fi while Tailscale is on on the phone."), link, copy);
+    } else {
+      box.append(el("p", "hint", "Use PC Remote on mobile data with the free Tailscale app (private and encrypted):"),
+        el("p", "hint", "1. Install Tailscale on this PC (tailscale.com/download) and sign in.\n2. Install Tailscale on your phone (App Store / Play Store), sign in with the same account, and turn it on.\n3. Restart PC Remote on the PC. Your away link then appears here and in the PC window."));
+      box.lastChild.style.whiteSpace = "pre-line";
+    }
+  }
   $("#autoStart").addEventListener("change", e => {
     const on = e.target.checked;
     send({ t: "autostart", on }); pcInfo.autostart = on;

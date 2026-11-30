@@ -1807,7 +1807,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/info":
                 return self._json({"name": socket.gethostname(), "version": VERSION,
                                    "dryRun": not IS_WINDOWS, "autostart": get_autostart(),
-                                   "background": BACKGROUND})
+                                   "background": BACKGROUND, "away": AWAY.get("url")})
         except Exception as e:
             return self._reply(500, str(e).encode())
 
@@ -1849,6 +1849,38 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"name": dest.name})
 
 
+def tailscale_ip():
+    """This PC's Tailscale address (100.64.x.x - 100.127.x.x), if Tailscale is installed and on.
+    With it, the phone can reach PC Remote from anywhere, over mobile data, privately."""
+    def is_ts(ip):
+        try:
+            a, b = (int(x) for x in ip.split(".")[:2])
+            return a == 100 and 64 <= b <= 127
+        except ValueError:
+            return False
+    try:
+        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+            if is_ts(ip):
+                return ip
+    except OSError:
+        pass
+    if IS_WINDOWS:   # ask the Tailscale app itself
+        for exe in ("tailscale", os.path.expandvars(r"%ProgramFiles%\Tailscale\tailscale.exe")):
+            try:
+                out = subprocess.run([exe, "ip", "-4"], capture_output=True, timeout=4,
+                                     creationflags=NO_WINDOW).stdout.decode().split()
+                if out and is_ts(out[0]):
+                    return out[0]
+            except (OSError, subprocess.SubprocessError):
+                pass
+    return None
+
+
+def away_url():
+    ip = tailscale_ip()
+    return f"http://{ip}:{PORT}/?k={KEY}" if ip else None
+
+
 def lan_ip():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -1860,8 +1892,9 @@ def lan_ip():
         s.close()
 
 
-def show_connect_info(url):
-    print(" Scan this with your phone camera (phone on the same Wi-Fi):\n")
+def show_connect_info(url, intro=" Scan this with your phone camera (phone on the same Wi-Fi):"):
+    if intro:
+        print(intro + "\n")
     try:
         print(qr_text(url))
     except (UnicodeEncodeError, ValueError):
@@ -1870,8 +1903,19 @@ def show_connect_info(url):
     print("   " + url + "\n")
 
 
+AWAY = {}   # the away-from-home (Tailscale) link, checked now and then
+
+
+def _watch_tailscale():
+    while True:
+        AWAY["url"] = away_url()
+        time.sleep(60)
+
+
 def main():
     url = f"http://{lan_ip()}:{PORT}/?k={KEY}"
+    AWAY["url"] = away_url()
+    threading.Thread(target=_watch_tailscale, daemon=True).start()
     try:
         server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     except OSError:
@@ -1880,6 +1924,9 @@ def main():
         print("=" * 62)
         print(" PC Remote is already running" + (" in the background." if get_autostart() else "."))
         show_connect_info(url)
+        if AWAY.get("url"):
+            print(" Away from home (Tailscale on, Wi-Fi or mobile data):\n")
+            show_connect_info(AWAY["url"], intro="")
         print(" (To stop it: phone app > More > Settings > Stop PC Remote.)")
         print("=" * 62)
         try:
@@ -1898,6 +1945,15 @@ def main():
     print(" PC Remote " + VERSION + " is running" + ("" if IS_WINDOWS else "  (DRY RUN - not Windows)"))
     show_connect_info(url)
     print(f" Then add it to your Home Screen.   Apps found: {n_apps}")
+    if AWAY.get("url"):
+        print("-" * 62)
+        print(" AWAY FROM HOME (Tailscale is on). Scan this with your phone and add")
+        print(" it to the Home Screen too. With Tailscale on, it works anywhere,")
+        print(" on Wi-Fi or mobile data:\n")
+        show_connect_info(AWAY["url"], intro="")
+    else:
+        print(" Away from home: install Tailscale (free) on this PC and your phone.")
+    print("-" * 62)
     print(f" Files from your phone go to: {SHARE_DIR}")
     if not DPI_OK:
         print(" Note: display scaling could not be set; screen taps may be slightly off.")
