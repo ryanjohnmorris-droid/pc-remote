@@ -37,6 +37,15 @@
   #status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
   #status.ok::before { background: var(--ok); }
   #status.err::before { background: var(--danger); }
+  /* Wi-Fi / VPN switch */
+  #netPill { background: var(--btn); color: var(--text); border: 0; border-radius: 999px; font: inherit;
+    font-size: 13px; font-weight: 600; padding: 6px 11px; white-space: nowrap; }
+  #netPill.vpn { background: rgba(48, 164, 108, .18); color: #5fd49a; }
+  #netBar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 16px 10px;
+    background: #3a2a1a; color: #ffd6a3; border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+  #netBar[hidden], #netPill[hidden] { display: none; }
+  #netBar button { background: var(--btn-on); color: #fff; border: 0; border-radius: 10px; font: inherit;
+    font-size: 14px; font-weight: 600; padding: 8px 12px; white-space: nowrap; }
   main { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0 16px; }
   .view { display: none; flex: 1; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto;
     padding-bottom: 12px; -webkit-overflow-scrolling: touch; }
@@ -215,8 +224,15 @@
 <body>
 <header>
   <h1>PC Remote<span id="pcName"></span></h1>
-  <div id="status">Connecting…</div>
+  <div style="display:flex;align-items:center;gap:8px;flex:none">
+    <button id="netPill" type="button" hidden></button>
+    <div id="status">Connecting…</div>
+  </div>
 </header>
+<div id="netBar" hidden>
+  <span id="netBarText"></span>
+  <button id="netBarBtn" type="button"></button>
+</div>
 
 <div id="nokey">
   <strong style="color:var(--text)">Missing access key.</strong><br>
@@ -671,17 +687,53 @@
     if (queue.length) flush();
   }
   // keep the status (and PC name) fresh
+  // ---- Wi-Fi / VPN switch: the same PC has a home (Wi-Fi) link and an away (Tailscale VPN) link ----
+  const isVpnHost = h => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h);
+  const onVpn = isVpnHost(location.hostname);
+  let links; try { links = JSON.parse(store.get("links", "{}")) || {}; } catch { links = {}; }
+  const sameKey = u => { try { return new URL(u).searchParams.get("k") === KEY; } catch { return false; } };
+  function otherLink() {
+    const u = onVpn ? links.home : links.away;
+    return u && sameKey(u) && new URL(u).host !== location.host ? u : null;
+  }
+  function goTo(url) { location.href = url + "#pcs=" + encodeURIComponent(JSON.stringify(loadPCs())); }
+  function renderNet(reachable) {
+    const pill = $("#netPill"), other = otherLink();
+    pill.hidden = !other && !onVpn;
+    pill.textContent = onVpn ? "🔒 VPN" : "📶 Wi-Fi";
+    pill.classList.toggle("vpn", onVpn);
+    const bar = $("#netBar");
+    bar.hidden = reachable !== false || !other;
+    if (!bar.hidden) {
+      $("#netBarText").textContent = onVpn ? "Can't reach the PC over the VPN." : "Can't reach the PC on Wi-Fi.";
+      $("#netBarBtn").textContent = onVpn ? "Use Wi-Fi" : "Use VPN";
+    }
+  }
+  $("#netPill").addEventListener("click", () => {
+    const other = otherLink();
+    if (!other) { toast(onVpn ? "Home Wi-Fi link not known yet" : "Set up the VPN first: More → Settings → Away from home"); return; }
+    if (confirm(onVpn ? "Switch to your home Wi-Fi connection? (Use this when you're at home.)" : "Switch to the VPN connection? (Use this when you're away. Tailscale must be on.)")) goTo(other);
+  });
+  $("#netBarBtn").addEventListener("click", () => { const o = otherLink(); if (o) goTo(o); });
+  renderNet(null);
+
   let pcInfo = {};
   async function checkIn() {
     if (!KEY) return;
     try {
       const info = await api("/api/info");
       pcInfo = info;
+      if (info.home || info.away) {
+        links = { home: info.home || links.home, away: info.away || links.away };
+        if (onVpn) links.away = location.origin + "/?k=" + encodeURIComponent(KEY);
+        store.set("links", JSON.stringify(links));
+      }
+      renderNet(true);
       if (!wsReady) setStatus(true, "Connected (slow mode)");
       else if (!delays.length) setStatus(true, "Connected");
       $("#pcName").textContent = info.name ? " · " + info.name : "";
       rememberThisPC(info.name);
-    } catch (e) { if (e.message !== "wrong key") setStatus(false, "PC not reachable"); }
+    } catch (e) { if (e.message !== "wrong key") { setStatus(false, "PC not reachable"); renderNet(false); } }
   }
   checkIn(); connectWS();
   setInterval(() => { if (!document.hidden) checkIn(); }, 6000);

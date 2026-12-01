@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, quote
 
-VERSION = "2.2"
+VERSION = "2.3"
 PORT = int(os.environ.get("REMOTE_PORT", "8765"))
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
@@ -1850,6 +1850,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"name": socket.gethostname(), "version": VERSION,
                                    "dryRun": not IS_WINDOWS, "autostart": get_autostart(),
                                    "background": BACKGROUND, "away": AWAY.get("url"),
+                                   "home": f"http://{lan_ip()}:{PORT}/?k={KEY}",
                                    "awake": bool(get_setting("awake", False))})
         except Exception as e:
             return self._reply(500, str(e).encode())
