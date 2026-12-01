@@ -352,7 +352,10 @@
       <button class="k small danger" data-sys="restart" data-confirm="Restart the PC in 30 seconds?">↻<br>Restart</button>
       <button class="k small danger" data-sys="shutdown" data-confirm="Shut down the PC in 30 seconds?">⏻<br>Off</button>
     </div>
-    <button class="k small" data-sys="cancel">Cancel shutdown / restart / timer</button>
+    <div class="row" style="--n:2">
+      <button class="k small" data-sys="screen_off">🌑 Screen off</button>
+      <button class="k small" data-sys="cancel">Cancel shutdown / timer</button>
+    </div>
     <h2>Tools</h2>
     <div class="tiles">
       <button class="tile" data-go="v-files"><span>📁</span>Files</button>
@@ -386,6 +389,8 @@
     <h2>PC</h2>
     <label class="setrow"><span>Start when the PC turns on<small>PC Remote starts by itself, hidden (no black window), every time you sign in to Windows.</small></span>
       <input type="checkbox" class="switch" id="autoStart"></label>
+    <label class="setrow"><span>Keep the PC awake<small>The PC won't go to sleep on its own, so you can always reach it from away. Use 🌑 Screen off (More → Power) to turn just the monitor off.</small></span>
+      <input type="checkbox" class="switch" id="keepAwake"></label>
     <button class="k small danger" id="quitBtn">Stop PC Remote on the PC</button>
     <h2>App</h2>
     <label class="setrow"><span>Vibrate on taps<small>Android only; iPhones don't allow it.</small></span>
@@ -1093,6 +1098,7 @@
       else i.value = settings[k];
     });
     $("#autoStart").checked = !!pcInfo.autostart;
+    $("#keepAwake").checked = !!pcInfo.awake;
     renderAway();
     $("#aboutLine").textContent = `PC Remote ${pcInfo.version || ""}` + (pcInfo.name ? ` · connected to ${pcInfo.name}` : "");
   }
@@ -1132,6 +1138,11 @@
     send({ t: "autostart", on }); pcInfo.autostart = on;
     toast(on ? "PC Remote will start by itself when the PC turns on" : "PC Remote won't start by itself any more");
   });
+  $("#keepAwake").addEventListener("change", e => {
+    const on = e.target.checked;
+    send({ t: "awake", on }); pcInfo.awake = on;
+    toast(on ? "The PC will stay awake while PC Remote runs" : "The PC can go to sleep on its own again");
+  });
   $("#quitBtn").addEventListener("click", () => {
     if (!confirm("Stop PC Remote on the PC? To use the remote again, start server.py on the PC (or restart the PC if it starts by itself).")) return;
     send({ t: "quit" }); setTimeout(() => setStatus(false, "Stopped"), 600);
@@ -1142,6 +1153,7 @@
     if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
     send({ t: "system", a: b.dataset.sys });
     if (b.dataset.sys === "cancel") toast("Cancelled");
+    if (b.dataset.sys === "screen_off") toast("PC screen off. The PC stays on; use the trackpad to wake the screen");
   }));
   $$("[data-media]").forEach(b => b.addEventListener("click", () => send({ t: "media", k: b.dataset.media })));
 

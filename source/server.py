@@ -693,6 +693,13 @@ if IS_WINDOWS:
     def open_folder(path):
         os.startfile(str(path))
 
+    def screen_off():
+        # ask the monitor(s) to switch off; any mouse/keyboard input turns them back on
+        user32.PostMessageW(0xFFFF, 0x0112, 0xF170, 2)  # HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, off
+
+    def stay_awake_tick():
+        kernel32.SetThreadExecutionState(0x00000001)    # ES_SYSTEM_REQUIRED: resets the sleep timer
+
     def run_power(action):
         cmds = {"sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
                 "shutdown": ["shutdown", "/s", "/t", "30"],
@@ -800,6 +807,12 @@ else:
 
     def run_power(action):
         _log("power", action)
+
+    def screen_off():
+        _log("screen off")
+
+    def stay_awake_tick():
+        pass
 
 
 # ==========================================================================
@@ -1196,6 +1209,10 @@ def run_command(c):
             if c.get("a") == "cancel":
                 cancel_timer()
             run_power(c["a"])
+        elif c.get("a") == "screen_off":
+            screen_off()
+    elif t == "awake":
+        set_setting("awake", bool(c.get("on")))
     elif t == "timer":
         if c.get("a") in ("sleep", "shutdown"):
             set_timer(c["a"], c.get("min", 30))
@@ -1564,6 +1581,31 @@ def load_key():
     return key
 
 
+def get_setting(name, default=None):
+    try:
+        return json.loads(CONFIG.read_text()).get(name, default)
+    except (OSError, ValueError, AttributeError):
+        return default
+
+
+def set_setting(name, value):
+    try:
+        cfg = json.loads(CONFIG.read_text())
+    except (OSError, ValueError):
+        cfg = {}
+    cfg[name] = value
+    CONFIG.write_text(json.dumps(cfg))
+
+
+def _stay_awake_loop():
+    """'Keep the PC awake': stop Windows going to sleep on its own while PC Remote runs,
+    so it can always be reached from away. The screen can still turn off."""
+    while True:
+        if get_setting("awake", False):
+            stay_awake_tick()
+        time.sleep(30)
+
+
 def _move_old_buttons():
     if not BUTTONS_FILE.exists() and OLD_BUTTONS.exists() and OLD_BUTTONS != BUTTONS_FILE:
         try:
@@ -1807,7 +1849,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/info":
                 return self._json({"name": socket.gethostname(), "version": VERSION,
                                    "dryRun": not IS_WINDOWS, "autostart": get_autostart(),
-                                   "background": BACKGROUND, "away": AWAY.get("url")})
+                                   "background": BACKGROUND, "away": AWAY.get("url"),
+                                   "awake": bool(get_setting("awake", False))})
         except Exception as e:
             return self._reply(500, str(e).encode())
 
@@ -1916,6 +1959,7 @@ def main():
     url = f"http://{lan_ip()}:{PORT}/?k={KEY}"
     AWAY["url"] = away_url()
     threading.Thread(target=_watch_tailscale, daemon=True).start()
+    threading.Thread(target=_stay_awake_loop, daemon=True).start()
     try:
         server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     except OSError:
