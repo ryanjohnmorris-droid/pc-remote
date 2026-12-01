@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, quote
 
-VERSION = "2.1"
+VERSION = "2.2"
 PORT = int(os.environ.get("REMOTE_PORT", "8765"))
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
