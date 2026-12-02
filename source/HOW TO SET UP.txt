@@ -38,6 +38,15 @@ PC Remote then starts by itself (hidden, no black window) every time
 you sign in. To stop it: More > Settings > "Stop PC Remote".
 Double-click server.py any time to see the QR code and link again.
 
+TURN THE PC ON FROM YOUR PHONE (optional)
+-----------------------------------------
+PC Remote can't turn on a PC that's off. A small helper can: put
+"Wake PC helper/wake_helper.py" on something at home that's always on
+(Raspberry Pi, old laptop, another PC) and run:  python3 wake_helper.py
+Paste your PC's link when it asks. Then, in the phone app:
+More > Settings > Turn the PC on from your phone. It also checks
+what the PC needs (Ethernet cable, Fast Startup off, BIOS setting).
+
 PROBLEMS
 --------
 "Wrong key"          Scan the QR code again (or retype the link exactly).

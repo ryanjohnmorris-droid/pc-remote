@@ -43,7 +43,7 @@
   #netPill.vpn { background: rgba(48, 164, 108, .18); color: #5fd49a; }
   #netBar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 16px 10px;
     background: #3a2a1a; color: #ffd6a3; border-radius: 12px; padding: 10px 12px; font-size: 14px; }
-  #netBar[hidden], #netPill[hidden] { display: none; }
+  #netBar[hidden], #netPill[hidden], #netBar button[hidden] { display: none; }
   #netBar button { background: var(--btn-on); color: #fff; border: 0; border-radius: 10px; font: inherit;
     font-size: 14px; font-weight: 600; padding: 8px 12px; white-space: nowrap; }
   main { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0 16px; }
@@ -231,7 +231,10 @@
 </header>
 <div id="netBar" hidden>
   <span id="netBarText"></span>
-  <button id="netBarBtn" type="button"></button>
+  <span style="display:flex;gap:8px;flex:none">
+    <button id="wakeBarBtn" type="button" hidden>⚡ Wake PC</button>
+    <button id="netBarBtn" type="button"></button>
+  </span>
 </div>
 
 <div id="nokey">
@@ -402,6 +405,8 @@
       <input type="checkbox" class="switch" data-set="autoPhone"></label>
     <h2>Away from home (mobile data)</h2>
     <div class="card" id="awayBox" style="display:flex;flex-direction:column;gap:10px"></div>
+    <h2>Turn the PC on from your phone</h2>
+    <div class="card" id="wakeBox" style="display:flex;flex-direction:column;gap:10px"></div>
     <h2>PC</h2>
     <label class="setrow"><span>Start when the PC turns on<small>PC Remote starts by itself, hidden (no black window), every time you sign in to Windows.</small></span>
       <input type="checkbox" class="switch" id="autoStart"></label>
@@ -702,11 +707,14 @@
     pill.hidden = !other && !onVpn;
     pill.textContent = onVpn ? "🔒 VPN" : "📶 Wi-Fi";
     pill.classList.toggle("vpn", onVpn);
-    const bar = $("#netBar");
-    bar.hidden = reachable !== false || !other;
+    const bar = $("#netBar"), wake = wakeLink();
+    bar.hidden = reachable !== false || (!other && !wake);
     if (!bar.hidden) {
-      $("#netBarText").textContent = onVpn ? "Can't reach the PC over the VPN." : "Can't reach the PC on Wi-Fi.";
+      $("#netBarText").textContent = wake ? "Can't reach the PC. Is it off or asleep?"
+        : onVpn ? "Can't reach the PC over the VPN." : "Can't reach the PC on Wi-Fi.";
+      $("#netBarBtn").hidden = !other;
       $("#netBarBtn").textContent = onVpn ? "Use Wi-Fi" : "Use VPN";
+      $("#wakeBarBtn").hidden = !wake;
     }
   }
   $("#netPill").addEventListener("click", () => {
@@ -715,6 +723,13 @@
     if (confirm(onVpn ? "Switch to your home Wi-Fi connection? (Use this when you're at home.)" : "Switch to the VPN connection? (Use this when you're away. Tailscale must be on.)")) goTo(other);
   });
   $("#netBarBtn").addEventListener("click", () => { const o = otherLink(); if (o) goTo(o); });
+  // ---- Wake PC: a helper at home (wake_helper.py) can turn this PC on when it's off ----
+  function wakeLink() {
+    const w = links.wake;
+    if (!w) return null;
+    return onVpn ? w.away || null : w.url || null;
+  }
+  $("#wakeBarBtn").addEventListener("click", () => { const w = wakeLink(); if (w) location.href = w; });
   renderNet(null);
 
   let pcInfo = {};
@@ -723,8 +738,8 @@
     try {
       const info = await api("/api/info");
       pcInfo = info;
-      if (info.home || info.away) {
-        links = { home: info.home || links.home, away: info.away || links.away };
+      if (info.home || info.away || info.wake) {
+        links = { home: info.home || links.home, away: info.away || links.away, wake: info.wake || links.wake };
         if (onVpn) links.away = location.origin + "/?k=" + encodeURIComponent(KEY);
         store.set("links", JSON.stringify(links));
       }
@@ -1152,6 +1167,7 @@
     $("#autoStart").checked = !!pcInfo.autostart;
     $("#keepAwake").checked = !!pcInfo.awake;
     renderAway();
+    renderWake();
     $("#aboutLine").textContent = `PC Remote ${pcInfo.version || ""}` + (pcInfo.name ? ` · connected to ${pcInfo.name}` : "");
   }
   $$("[data-set]").forEach(i => i.addEventListener(i.type === "checkbox" ? "change" : "input", () => {
@@ -1163,6 +1179,7 @@
   showHooks["v-settings"] = () => {
     renderSettings();
     api("/api/info").then(i => { pcInfo = i; $("#autoStart").checked = !!i.autostart; renderSettings(); }).catch(() => {});
+    showHooks["v-settings-wake"]();
   };
   // ---- away from home: the Tailscale link ----
   function renderAway() {
@@ -1185,6 +1202,51 @@
       box.lastChild.style.whiteSpace = "pre-line";
     }
   }
+  // ---- Wake PC setup: readiness check + the helper's page link ----
+  let wakeInfo = null;
+  function renderWake() {
+    const box = $("#wakeBox"), w = wakeLink();
+    box.replaceChildren();
+    const linkRow = (url, label) => {
+      const a = el("a", "k small", label); a.href = url; a.style.cssText = "text-decoration:none;text-align:center";
+      const copy = el("button", "k small", "Copy link");
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch { toast("Press and hold the button to copy the link"); }
+      });
+      return [a, copy];
+    };
+    if (w) {
+      box.append(el("b", "", "✓ Wake PC is set up" + (pcInfo.wake && pcInfo.wake.host ? ` (helper: ${pcInfo.wake.host})` : "")),
+        el("p", "hint", "Open the Wake PC page and add it to your Home Screen as its own icon. When the PC is off, open that icon and tap Wake PC. PC Remote opens by itself once the PC is on."),
+        ...linkRow(w, "⚡ Open Wake PC page"));
+    } else if (onVpn && pcInfo.wake && pcInfo.wake.url) {
+      box.append(el("p", "hint", "Wake PC is set up for home Wi-Fi. To use it away from home too, install Tailscale on the helper device and restart the helper."));
+    } else {
+      box.append(el("p", "hint", "PC Remote can't turn on a PC that's off, because nothing is running on it yet. A small helper on something at home that's always on (a Raspberry Pi, an old laptop, another PC) can do it for you, with Wake-on-LAN."));
+    }
+    // readiness check from the PC itself
+    const checks = el("div"); checks.style.cssText = "display:flex;flex-direction:column;gap:6px;font-size:14px";
+    box.append(checks);
+    const line = (ok, text) => { const p = el("div", "", (ok === true ? "✅ " : ok === false ? "⚠️ " : "• ") + text); checks.append(p); };
+    if (!wakeInfo) { line(null, "Checking this PC…"); return; }
+    const wired = wakeInfo.adapters.filter(a => a.wired), net = wired.find(a => a.connected) || wired[0];
+    if (wakeInfo.wiredConnected) line(true, `Ethernet cable connected (${net.name})`);
+    else line(false, "Not on an Ethernet cable. Waking from off almost always needs one (Wi-Fi only works from sleep on some PCs).");
+    if (net) {
+      if (net.armed === true) line(true, "Network card is allowed to wake the PC");
+      else if (net.armed === false) line(false, `Device Manager → Network adapters → ${net.desc} → Power Management: tick "Allow this device to wake the computer" and "Only allow a magic packet". On the Advanced tab, set "Wake on Magic Packet" to Enabled.`);
+    }
+    if (wakeInfo.fastStartup === true) line(false, "Fast Startup is on. Turn it off: Control Panel → Power Options → Choose what the power buttons do → Change settings that are currently unavailable → untick \"Turn on fast startup\".");
+    else if (wakeInfo.fastStartup === false) line(true, "Fast Startup is off");
+    line(null, "Also turn on Wake-on-LAN in the BIOS (often called \"Power On By PCI-E\" or \"Wake on LAN\"). The PC can't check this one.");
+    if (!w) {
+      const steps = el("p", "hint", "Set up the helper:\n1. On the always-on device, install Python 3 and download wake_helper.py (it's in the PC Remote zip).\n2. Run it: python3 wake_helper.py\n3. When it asks, paste this PC's link (below).\n4. Come back here. A \"⚡ Open Wake PC page\" button appears.");
+      steps.style.whiteSpace = "pre-line";
+      box.append(steps, ...linkRow(pcInfo.home || HERE_URL, "This PC's link").slice(1));
+      box.lastChild.textContent = "Copy this PC's link";
+    }
+  }
+  showHooks["v-settings-wake"] = () => api("/api/wakeinfo").then(i => { wakeInfo = i; renderWake(); }).catch(() => {});
   $("#autoStart").addEventListener("change", e => {
     const on = e.target.checked;
     send({ t: "autostart", on }); pcInfo.autostart = on;
