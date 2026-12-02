@@ -94,6 +94,15 @@ python source/build_single.py
 
 On non-Windows systems the server runs in **dry-run** mode. It logs commands instead of sending input and fakes the PC side, which is handy for working on the phone UI.
 
+Two checks run on every pull request and on pushes to `main` (see [`.github/workflows/build-check.yml`](.github/workflows/build-check.yml)). You can run them yourself on Linux or macOS:
+
+```bash
+python tests/check_build.py   # are server.py and PC-Remote.zip up to date with source/?
+python tests/smoke_test.py    # start the server in dry-run mode and try the main features
+```
+
+If `check_build.py` fails, run `python source/build_single.py` and commit the changed `server.py` and `PC-Remote.zip`.
+
 ## License
 
 [MIT](LICENSE)
