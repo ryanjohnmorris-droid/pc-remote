@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, quote
 
-VERSION = "2.3"
+VERSION = "2.4"
 PORT = int(os.environ.get("REMOTE_PORT", "8765"))
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
@@ -1801,7 +1801,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------------- POST ----------------
     ROUTES = ("/api", "/api/apps", "/api/screen", "/api/upload", "/api/files", "/api/clipboard",
-              "/api/windows", "/api/stats", "/api/media", "/api/buttons", "/api/info")
+              "/api/windows", "/api/stats", "/api/media", "/api/buttons", "/api/info",
+              "/api/wakeinfo", "/api/wakehelper")
 
     def do_POST(self):
         path, q = urlparse(self.path).path, self._query()
@@ -1851,7 +1852,19 @@ class Handler(BaseHTTPRequestHandler):
                                    "dryRun": not IS_WINDOWS, "autostart": get_autostart(),
                                    "background": BACKGROUND, "away": AWAY.get("url"),
                                    "home": f"http://{lan_ip()}:{PORT}/?k={KEY}",
-                                   "awake": bool(get_setting("awake", False))})
+                                   "awake": bool(get_setting("awake", False)),
+                                   "wake": get_setting("wake")})
+            if path == "/api/wakeinfo":    # what a Wake PC helper needs, plus a readiness check
+                return self._json(wake_info())
+            if path == "/api/wakehelper":  # a Wake PC helper tells us its page link
+                d = json.loads(body or b"{}")
+                clean = lambda u: u if isinstance(u, str) and re.match(r"https?://[^\s]{1,300}$", u) else None
+                helper = {"url": clean(d.get("url")), "away": clean(d.get("away")),
+                          "host": str(d.get("host") or "")[:60], "seen": int(time.time())}
+                if not helper["url"]:
+                    return self._reply(400, b"bad url")
+                set_setting("wake", helper)
+                return self._json({"ok": True})
         except Exception as e:
             return self._reply(500, str(e).encode())
 
@@ -1918,6 +1931,81 @@ def tailscale_ip():
             except (OSError, subprocess.SubprocessError):
                 pass
     return None
+
+
+# --------------------------------------------------------------------------
+# Wake PC (Wake-on-LAN). A PC that is off can't run PC Remote, so a small
+# helper (wake_helper.py) on an always-on device at home sends the "magic
+# packet" that turns it on. The PC tells the helper its network card
+# addresses (MAC) and the phone app whether Windows is set up for it.
+# --------------------------------------------------------------------------
+SKIP_ADAPTER = re.compile(r"bluetooth|virtual|vpn|tailscale|wintun|hyper-v|vmware|virtualbox|tap-|loopback|wan miniport", re.I)
+WAKE_CACHE = {"t": 0.0, "info": None}
+
+
+def _adapters():
+    """The PC's real network cards: [{"name", "desc", "mac", "wired", "connected"}]."""
+    if not IS_WINDOWS:   # dry run: pretend
+        return [{"name": "Ethernet", "desc": "Fake Ethernet Controller", "mac": "AA:BB:CC:DD:EE:01",
+                 "wired": True, "connected": True},
+                {"name": "Wi-Fi", "desc": "Fake Wi-Fi 6 Adapter", "mac": "AA:BB:CC:DD:EE:02",
+                 "wired": False, "connected": True}]
+    out = []
+    try:
+        # columns: connection name, adapter, MAC, transport (or "Media disconnected")
+        raw = subprocess.run(["getmac", "/fo", "csv", "/v", "/nh"], capture_output=True, timeout=8,
+                             creationflags=NO_WINDOW).stdout.decode(errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return out
+    for line in raw.splitlines():
+        cols = [c.strip().strip('"') for c in line.split('","')]
+        if len(cols) < 4 or not re.match(r"^([0-9A-F]{2}-){5}[0-9A-F]{2}$", cols[2], re.I):
+            continue
+        name, desc, mac, transport = cols[:4]
+        if SKIP_ADAPTER.search(name + " " + desc):
+            continue
+        wireless = re.search(r"wi-?fi|wireless|wlan|802\.11", name + " " + desc, re.I)
+        out.append({"name": name, "desc": desc, "mac": mac.replace("-", ":").upper(),
+                    "wired": not wireless, "connected": "disconnected" not in transport.lower()})
+    return out
+
+
+def _wake_armed():
+    """Names of devices Windows lets wake the PC (None if it can't tell)."""
+    if not IS_WINDOWS:
+        return ["Fake Ethernet Controller"]
+    try:
+        raw = subprocess.run(["powercfg", "/devicequery", "wake_armed"], capture_output=True, timeout=8,
+                             creationflags=NO_WINDOW).stdout.decode(errors="replace")
+        return [l.strip() for l in raw.splitlines() if l.strip() and l.strip().upper() != "NONE"]
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _fast_startup():
+    """True if Windows Fast Startup is on (it stops Wake-on-LAN from a full shutdown)."""
+    if not IS_WINDOWS:
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SYSTEM\CurrentControlSet\Control\Session Manager\Power") as k:
+            return bool(winreg.QueryValueEx(k, "HiberbootEnabled")[0])
+    except OSError:
+        return None
+
+
+def wake_info():
+    if WAKE_CACHE["info"] and time.time() - WAKE_CACHE["t"] < 60:
+        return WAKE_CACHE["info"]
+    armed = _wake_armed()
+    adapters = _adapters()
+    for a in adapters:
+        a["armed"] = None if armed is None else any(a["desc"].lower() == d.lower() for d in armed)
+    info = {"name": socket.gethostname(), "ip": lan_ip(), "port": PORT, "adapters": adapters,
+            "fastStartup": _fast_startup(), "wiredConnected": any(a["wired"] and a["connected"] for a in adapters)}
+    WAKE_CACHE.update(t=time.time(), info=info)
+    return info
 
 
 def away_url():

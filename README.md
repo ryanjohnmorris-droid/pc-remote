@@ -80,9 +80,35 @@ Use the free [Tailscale](https://tailscale.com/download) app. It's private and e
 That icon works on mobile data and any Wi-Fi while Tailscale is on on your phone. The live screen uses a lot of data, so you can turn it off in Settings.
 - Uploads can only go into the `Downloads\PC Remote` folder, and downloads can only come from it.
 
-## Turning the PC on from your phone
+## Turning the PC on from your phone (Wake PC)
 
-PC Remote can't turn on a PC that's off, because nothing is running on it yet. Use **Wake-on-LAN** instead, with a free app like Wolow (iPhone) or Wake On Lan (Android). Your PC needs an Ethernet cable, "Wake on Magic Packet" enabled for the network adapter in Device Manager, Fast Startup turned off, and Wake-on-LAN / "Power On By PCI-E" enabled in the BIOS.
+PC Remote can't turn on a PC that's off, because nothing is running on it yet. So a small helper, [`wake_helper.py`](wake_helper.py), runs on something at home that's **always on** (a Raspberry Pi, a NAS, an old laptop or another PC) and turns your PC on with **Wake-on-LAN**. It gives your phone a **⚡ Wake PC** page: tap **Wake PC**, and PC Remote opens by itself once the PC is up.
+
+**1. Get the PC ready (one time).** In the phone app, open **More → Settings → Turn the PC on from your phone**. It checks the PC for you and tells you what to fix:
+- The PC needs an **Ethernet cable** (waking over Wi-Fi rarely works from off).
+- **Device Manager → Network adapters →** your Ethernet card: on **Power Management**, tick *Allow this device to wake the computer* and *Only allow a magic packet*. On **Advanced**, set *Wake on Magic Packet* to *Enabled*.
+- Turn **Fast Startup** off (Control Panel → Power Options → Choose what the power buttons do).
+- Turn on **Wake-on-LAN** in the BIOS (often called *Power On By PCI-E* or *Wake on LAN*).
+
+**2. Start the helper on the always-on device** (it needs Python 3, and the PC must be on for this step):
+
+```bash
+python3 wake_helper.py
+```
+
+When it asks, paste your PC's PC Remote link (**Copy this PC's link** is on the same Settings page). The helper learns the PC's name and network card address by itself.
+
+**3. On your phone**, go back to **More → Settings**. Tap **⚡ Open Wake PC page** and add it to your Home Screen as its own icon. When the PC is off, open that icon and tap **Wake PC**. If PC Remote is already open when the PC goes to sleep, a **⚡ Wake PC** button also appears at the top.
+
+**Keep the helper running.** On a Raspberry Pi or Linux, run `crontab -e` and add this line, so it starts with the device:
+
+```
+@reboot python3 /home/pi/wake_helper.py --background
+```
+
+**Away from home:** install Tailscale on the helper device too and restart the helper. The Wake PC page then works over mobile data (Tailscale on on the phone).
+
+Other helper commands: `--add LINK` (add another PC), `--list`, `--wake` (wake all PCs now).
 
 ## For developers
 

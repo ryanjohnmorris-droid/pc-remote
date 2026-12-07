@@ -27,4 +27,9 @@ import zipfile
 with zipfile.ZipFile(here.parent / "PC-Remote.zip", "w", zipfile.ZIP_DEFLATED) as z:
     z.write(here.parent / "server.py", "PC Remote/server.py")
     z.write(here / "HOW TO SET UP.txt", "PC Remote/HOW TO SET UP.txt")
+    z.write(here / "wake_helper.py", "PC Remote/Wake PC helper/wake_helper.py")
 print("built PC-Remote.zip")
+
+# The Wake PC helper is already one file: keep a copy next to server.py for easy download
+(here.parent / "wake_helper.py").write_text((here / "wake_helper.py").read_text(encoding="utf-8"), encoding="utf-8")
+print("copied wake_helper.py")
